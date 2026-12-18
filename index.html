@@ -575,11 +575,12 @@ const ME=()=>window.RCC&&window.RCC.user;
 const AVL={Y:['Available','y','✓ In'],M:['Maybe','m','? Maybe'],N:['Not available','n','✕ Out']};
 const myMem=()=>{const u=ME();return u?(S.members||{})[u.uid]||null:null};
 const myAv=()=>{const u=ME();return u?(S.avail||{})[u.uid]||null:null};
+const pidByName=n=>{n=(n||'').trim().toLowerCase();return n?(Object.entries(S.players).find(([id,p])=>(p.name||'').trim().toLowerCase()===n)||[])[0]:undefined};
 const avName=(a,k)=>{const p=a&&a.pid&&S.players[a.pid];return p?p.name:(a&&a.name)||((S.members||{})[k]||{}).name||'Member'};
 function avTag(m){if(st(m)!=='upcoming'||!ME())return'';const v=myAv()?.s?.[m.id];return v&&AVL[v]?`<span class="avc ${AVL[v][1]}">${AVL[v][2]}</span>`:'<span class="avc q">Set availability</span>'}
 function avBlock(m){if(!ME())return'';const me=myAv(),mine=me?.s?.[m.id]||'',mem=myMem();
   const R={Y:[],M:[],N:[]},seen=new Set();
-  Object.entries(S.avail||{}).forEach(([k,a])=>{const v=a?.s?.[m.id];if(v&&R[v]){R[v].push(avName(a,k));if(a.pid)seen.add(a.pid)}});
+  Object.entries(S.avail||{}).sort((x,y)=>(x[1]?.sample?1:0)-(y[1]?.sample?1:0)).forEach(([k,a])=>{const v=a?.s?.[m.id];const pid=a?.pid||pidByName(a?.name);if(v&&R[v]&&!(a.sample&&seen.has(pid))){R[v].push(avName(a,k));if(pid)seen.add(pid)}});
   const sq=Object.entries(S.players).filter(([id,p])=>p.team===m.team&&!seen.has(id)).map(([id,p])=>p.name).sort();
   const list=(k,a)=>a.length?`<div class="avlist"><b>${k}</b> ${a.map(esc).join(', ')}</div>`:'';
   const pick=mem&&mem.pid?'':`<div class="card pad16" style="margin-bottom:10px"><b>Who are you?</b><p class="small mute" style="margin:4px 0 8px">Link your player profile so captains see your name on the team sheet.</p>${claimSel()}</div>`;
@@ -605,7 +606,19 @@ function vAccount(){const u=ME();if(!u)return'';const mem=myMem(),p=mem&&mem.pid
   ${ad?`<div class="sec"><h2>Committee admins</h2></div><div class="card pad16"><p class="small mute" style="margin-top:0">Admins can add fixtures, score matches, edit players and news. Everyone else can view and set their own availability. They must sign in with this exact email.</p>
    <div class="avlist"><b>Owner</b> ${esc(window.RCC_OWNER||'')}</div>${admins.map(e=>`<div class="row" style="padding:6px 0"><span class="g">${esc(e)}</span><button class="ghost" data-a="rmadmin" data-v="${esc(e)}">Remove</button></div>`).join('')}
    <div style="display:flex;gap:8px;margin-top:8px"><input id="admEmail" type="email" placeholder="member@example.com" aria-label="Admin email" style="flex:1;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 10px"><button class="pri" data-a="addadmin">Add</button></div></div>
-   ${Object.keys(S.matches).length<5?`<div class="sec"><h2>Club data</h2></div><div class="card pad16"><p class="small mute" style="margin-top:0">Fill the app with the 2026 season from CricClubs: every Hawks and Eagles match, scorecards, streams and the roster.</p><button class="pri" data-a="seed">Load 2026 season</button></div>`:''}`:''}`}
+   <div class="sec"><h2>Club data</h2></div><div class="card pad16">${Object.keys(S.matches).length<5?`<p class="small mute" style="margin-top:0">Fill the app with the 2026 season from CricClubs: every Hawks and Eagles match, scorecards, streams and the roster.</p><button class="pri" data-a="seed">Load 2026 season</button><div style="height:14px"></div>`:''}
+   <p class="small mute" style="margin-top:0">${S.matches[SAMPLE]?'A sample fixture is in the app with made-up replies from Hawks players. Remove it when you have finished trying it.':'Try availability: add a sample Hawks fixture with made-up replies from the roster, then set your own.'}</p>
+   ${S.matches[SAMPLE]?`<div class="btns" style="justify-content:flex-start;margin-top:0"><a class="pri" style="display:inline-grid;place-items:center;min-height:44px;padding:0 16px;border-radius:8px" href="#m-${SAMPLE}">Open sample fixture</a><button class="ghost" data-a="unsample">Remove sample</button></div>`:'<button class="pri" data-a="sample">Create sample fixture</button>'}</div>`:''}`}
+const SAMPLE='sample-hawks';
+function makeSample(){const P=Object.entries(S.players).filter(([id,p])=>p.team==='Hawks').sort((a,b)=>(a[1].name||'').localeCompare(b[1].name||''));
+  if(!P.length)return toast('Load the 2026 season first so the Hawks roster is in the app');
+  const d=new Date();d.setDate(d.getDate()+((6-d.getDay()+7)%7||7));const ds=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  put('matches',SAMPLE,{team:'Hawks',opp:'Sample Opponent XI',type:'CCL League',overs:20,wk:10,status:'upcoming',date:ds,time:'10:00',ground:'Cornerstone Park, Littleton',notes:'Sample fixture for trying availability. Replies from other players are made up.',inns:[]});
+  const mine=myMem()?.pid,me=(ME()?.displayName||'').trim().toLowerCase(),pat='YYYMYNYYMYN';
+  P.filter(([id,p])=>id!==mine&&(p.name||'').trim().toLowerCase()!==me).slice(0,11).forEach(([id,p],i)=>put('avail','sample-'+id,{pid:id,name:p.name,sample:1,s:{[SAMPLE]:pat[i]}}));
+  toast('Sample fixture created');location.hash='m-'+SAMPLE}
+function dropSample(){del('matches',SAMPLE);Object.entries(S.avail||{}).forEach(([k,a])=>{if(a&&a.sample)del('avail',k)});
+  const u=ME(),a=myAv();if(u&&a?.s?.[SAMPLE]){const b=clone(a);delete b.s[SAMPLE];put('avail',u.uid,b)}toast('Sample fixture removed')}
 
 /* ---------- forms ---------- */
 const RC=m=>'RCC '+(m?.team||'');
@@ -652,6 +665,8 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b
   if(a==='addadmin')return addAdmin();
   if(a==='rmadmin')return del('admins',b.dataset.v);
   if(a==='seed')return seedSeason(b);
+  if(a==='sample')return makeSample();
+  if(a==='unsample')return dropSample();
   if(a==='demo')return startDemo();
   if(a==='cmall'){cmAll=true;return render()}
   if(a==='car'){const c=$('#car');if(c)c.scrollBy({left:(+b.dataset.v)*c.clientWidth*.85,behavior:'smooth'});return}
